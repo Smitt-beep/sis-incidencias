@@ -189,7 +189,9 @@ class ChatbotContextoService
             $this->base($usuario, $esProfesor, true)
                 ->join('estudiantes', 'estudiantes.id', '=', 'incidencias.estudiante_id')
                 ->join('secciones', 'secciones.id', '=', 'estudiantes.seccion_id')
-                ->selectRaw("secciones.grado || ' ' || secciones.seccion as etiqueta, COUNT(*) as total")
+                ->selectRaw("CONCAT(secciones.grado, ' ', secciones.seccion) as etiqueta, COUNT(*) as total")
+
+
                 ->groupBy('secciones.grado', 'secciones.seccion')->orderByDesc('total')->limit(10)
                 ->pluck('total', 'etiqueta')
         );

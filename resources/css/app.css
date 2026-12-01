@@ -1174,3 +1174,22 @@ body.panel-body {
 .chatbot-avatar {
     box-shadow: 0 0 0 2px rgba(72, 185, 232, 0.7);
 }
+/* TungaBot: el icono se puede arrastrar para que no tape botones */
+.chatbot-toggle {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+}
+
+.chatbot-toggle-image {
+    pointer-events: none;
+    -webkit-user-drag: none;
+}
+
+.chatbot-toggle.is-dragging {
+    cursor: grabbing;
+    animation: none;
+    transform: none;
+    transition: none;
+}

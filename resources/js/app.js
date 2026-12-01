@@ -113,8 +113,96 @@ if (chatbotToggle && chatbotPanel) {
         saveChatHistory();
     };
 
-    chatbotToggle.addEventListener('click', () => setChatbotOpen(true));
+        chatbotToggle.addEventListener('click', () => {
+        // Si acaba de arrastrar el icono, no se abre el chat
+        if (acabaDeArrastrar) {
+            acabaDeArrastrar = false;
+
+            return;
+        }
+        setChatbotOpen(true);
+    });
+
     chatbotClose.addEventListener('click', () => setChatbotOpen(false));
+
+        // --- Mover el icono de TungaBot (arrastrar) para que no tape botones ---
+    const POSICION_KEY = 'tungabot_posicion';
+    let acabaDeArrastrar = false;
+
+    // Evita que el icono quede fuera de la pantalla
+    const ponerPosicion = (left, top) => {
+        const maxLeft = Math.max(0, window.innerWidth - chatbotToggle.offsetWidth);
+        const maxTop = Math.max(0, window.innerHeight - chatbotToggle.offsetHeight);
+        chatbotToggle.style.left = `${Math.min(Math.max(0, left), maxLeft)}px`;
+        chatbotToggle.style.top = `${Math.min(Math.max(0, top), maxTop)}px`;
+        chatbotToggle.style.right = 'auto';
+        chatbotToggle.style.bottom = 'auto';
+    };
+
+    // Recupera el lugar donde el usuario dejó el icono la última vez
+    try {
+        const guardada = JSON.parse(localStorage.getItem(POSICION_KEY) || 'null');
+        if (guardada && Number.isFinite(guardada.left) && Number.isFinite(guardada.top)) {
+            ponerPosicion(guardada.left, guardada.top);
+        }
+    } catch (error) {
+        // Si no se puede leer, el icono queda en su lugar de siempre
+    }
+
+    chatbotToggle.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) {
+            return;
+        }
+
+        const caja = chatbotToggle.getBoundingClientRect();
+        const desfaseX = event.clientX - caja.left;
+        const desfaseY = event.clientY - caja.top;
+        const inicioX = event.clientX;
+        const inicioY = event.clientY;
+        let arrastrando = false;
+
+        const mover = (e) => {
+            // Un toque o clic normal no cuenta como arrastre (mínimo 6 px)
+            if (!arrastrando && Math.hypot(e.clientX - inicioX, e.clientY - inicioY) < 6) {
+                return;
+            }
+            arrastrando = true;
+            chatbotToggle.classList.add('is-dragging');
+            ponerPosicion(e.clientX - desfaseX, e.clientY - desfaseY);
+        };
+
+        const soltar = () => {
+            chatbotToggle.removeEventListener('pointermove', mover);
+            chatbotToggle.removeEventListener('pointerup', soltar);
+            chatbotToggle.removeEventListener('pointercancel', soltar);
+            chatbotToggle.classList.remove('is-dragging');
+
+            if (arrastrando) {
+                // Después de arrastrar no se abre el chat
+                acabaDeArrastrar = true;
+                setTimeout(() => { acabaDeArrastrar = false; }, 150);
+                const final = chatbotToggle.getBoundingClientRect();
+                try {
+                    localStorage.setItem(POSICION_KEY, JSON.stringify({ left: final.left, top: final.top }));
+                } catch (error) {
+                    // Si no se puede guardar, solo se pierde la posición al recargar
+                }
+            }
+        };
+
+        chatbotToggle.setPointerCapture(event.pointerId);
+        chatbotToggle.addEventListener('pointermove', mover);
+        chatbotToggle.addEventListener('pointerup', soltar);
+        chatbotToggle.addEventListener('pointercancel', soltar);
+    });
+
+    // Si cambia el tamaño de la ventana, el icono se mantiene visible
+    window.addEventListener('resize', () => {
+        if (chatbotToggle.style.left) {
+            const caja = chatbotToggle.getBoundingClientRect();
+            ponerPosicion(caja.left, caja.top);
+        }
+    });
 
     const syncChatbotViewport = () => {
         if (window.visualViewport) {
