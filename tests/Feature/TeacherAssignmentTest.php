@@ -7,6 +7,7 @@ use App\Models\Curso;
 use App\Models\Estudiante;
 use App\Models\Rol;
 use App\Models\Seccion;
+use App\Models\TicIncidencia;
 use App\Models\User;
 use App\Services\ChatbotContextoService;
 use Illuminate\Database\Schema\Blueprint;
@@ -88,6 +89,47 @@ class TeacherAssignmentTest extends TestCase
             $table->foreignId('estado_id');
             $table->boolean('es_reservada')->default(false);
             $table->softDeletes();
+        });
+
+        Schema::create('tic_ambientes', function (Blueprint $table): void {
+            $table->id();
+            $table->string('nombre');
+            $table->timestamps();
+        });
+
+        Schema::create('tic_tipos', function (Blueprint $table): void {
+            $table->id();
+            $table->string('nombre');
+            $table->timestamps();
+        });
+
+        Schema::create('tic_incidencias', function (Blueprint $table): void {
+            $table->id();
+            $table->string('codigo')->nullable()->unique();
+            $table->foreignId('reportado_por');
+            $table->foreignId('ambiente_id');
+            $table->foreignId('tipo_id');
+            $table->string('equipo')->nullable();
+            $table->string('codigo_patrimonial')->nullable();
+            $table->string('gravedad');
+            $table->string('estado');
+            $table->string('canal');
+            $table->string('titulo');
+            $table->text('descripcion')->nullable();
+            $table->foreignId('atendido_por')->nullable();
+            $table->text('solucion')->nullable();
+            $table->timestamp('cerrada_at')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        Schema::create('tic_historial', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('tic_incidencia_id');
+            $table->string('estado');
+            $table->foreignId('usuario_id')->nullable();
+            $table->string('detalle')->nullable();
+            $table->timestamp('created_at')->useCurrent();
         });
 
         Schema::create('tipos_incidencia', function (Blueprint $table): void {
@@ -1702,6 +1744,121 @@ class TeacherAssignmentTest extends TestCase
         );
     }
 
+    public function test_chatbot_tic_context_respects_roles_and_includes_ticket_details_and_history(): void
+    {
+        $ambienteId = \DB::table('tic_ambientes')->insertGetId([
+            'nombre' => 'Aula TIC de prueba',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $tipoId = \DB::table('tic_tipos')->insertGetId([
+            'nombre' => 'Equipo',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $profesor = User::create([
+            'name' => 'Profesor TIC',
+            'email' => 'profesor.tic@example.test',
+            'dni' => '88776654',
+            'password' => 'password-seguro',
+            'rol_id' => Rol::where('nombre_rol', 'Profesor')->value('id'),
+            'estado_aprobacion' => 'Aprobado',
+            'activo' => true,
+        ]);
+        $otroProfesor = User::create([
+            'name' => 'Otro Profesor TIC',
+            'email' => 'otro.profesor.tic@example.test',
+            'dni' => '88776655',
+            'password' => 'password-seguro',
+            'rol_id' => Rol::where('nombre_rol', 'Profesor')->value('id'),
+            'estado_aprobacion' => 'Aprobado',
+            'activo' => true,
+        ]);
+
+        $ticketGrave = $this->crearTicketTic($profesor, $ambienteId, $tipoId, [
+            'gravedad' => 'Grave',
+            'estado' => 'Pendiente',
+            'titulo' => 'Falla grave del equipo propio',
+            'descripcion' => 'Detalle privado del ticket propio.',
+        ]);
+        $ticketAjeno = $this->crearTicketTic($otroProfesor, $ambienteId, $tipoId, [
+            'gravedad' => 'Leve',
+            'estado' => 'Cerrada',
+            'titulo' => 'Ticket ajeno cerrado',
+            'solucion' => 'Solución del ticket ajeno.',
+        ]);
+        \DB::table('tic_incidencias')->where('id', $ticketAjeno->id)->update([
+            'created_at' => now()->subDays(8),
+        ]);
+        $ticketIntermedio = $this->crearTicketTic($profesor, $ambienteId, $tipoId, [
+            'gravedad' => 'Intermedia',
+            'estado' => 'En proceso',
+            'titulo' => 'Falla intermedia propia',
+        ]);
+        $ticketGrave->historial()->create([
+            'estado' => 'Pendiente',
+            'usuario_id' => $profesor->id,
+            'detalle' => 'Historial propio consultable.',
+        ]);
+        $ticketAjeno->historial()->create([
+            'estado' => 'Cerrada',
+            'usuario_id' => $otroProfesor->id,
+            'detalle' => 'Historial ajeno no consultable.',
+        ]);
+
+        $servicio = app(ChatbotContextoService::class);
+        $contextoProfesor = $servicio->construirPrompt($profesor, 'Resumen de incidencias TIC');
+        $this->assertStringContainsString('- Total de tickets: 2', $contextoProfesor);
+        $this->assertStringContainsString('Grave primero', $contextoProfesor);
+        $this->assertStringContainsString(
+            '- Últimos 7 días: 2 tickets (Leve: 0; Intermedia: 1; Grave: 1)',
+            $contextoProfesor
+        );
+        $this->assertStringContainsString('Falla grave del equipo propio', $contextoProfesor);
+        $this->assertStringNotContainsString('Ticket ajeno cerrado', $contextoProfesor);
+        $this->assertStringNotContainsString('Historial ajeno no consultable.', $contextoProfesor);
+
+        $contextoProfesorAjeno = $servicio->construirPrompt($profesor, '¿Qué ocurrió en tic-0002?');
+        $this->assertStringContainsString('el Profesor no tiene acceso a este ticket', $contextoProfesorAjeno);
+        $this->assertStringNotContainsString('Solución del ticket ajeno.', $contextoProfesorAjeno);
+
+        $contextoProfesorPropio = $servicio->construirPrompt($profesor, 'Detalle de tic-0001');
+        $this->assertStringContainsString('Detalle privado del ticket propio.', $contextoProfesorPropio);
+        $this->assertStringContainsString('Historial propio consultable.', $contextoProfesorPropio);
+
+        foreach (['Administrador', 'Directora', 'Subdirector'] as $rol) {
+            $usuario = $rol === 'Administrador'
+                ? User::where('email', 'admin@example.test')->firstOrFail()
+                : User::create([
+                    'name' => "Usuario {$rol} TIC",
+                    'email' => strtolower($rol).'.tic@example.test',
+                    'dni' => $rol === 'Directora' ? '88776656' : '88776657',
+                    'password' => 'password-seguro',
+                    'rol_id' => Rol::where('nombre_rol', $rol)->value('id'),
+                    'estado_aprobacion' => 'Aprobado',
+                    'activo' => true,
+                ]);
+            $contexto = $servicio->construirPrompt($usuario, 'Resumen TIC');
+
+            $this->assertStringContainsString('- Total de tickets: 3', $contexto);
+            $this->assertStringContainsString('Ticket ajeno cerrado', $contexto);
+            $this->assertStringContainsString('solución Solución del ticket ajeno.', $contexto);
+        }
+
+        $contextoAdministradorTicket = $servicio->construirPrompt(
+            User::where('email', 'admin@example.test')->firstOrFail(),
+            'Detalle TIC-0002'
+        );
+        $this->assertStringContainsString('Historial ajeno no consultable.', $contextoAdministradorTicket);
+        $this->assertStringContainsString('Solución del ticket ajeno.', $contextoAdministradorTicket);
+
+        $contextoAntesCambio = $servicio->construirPrompt($profesor, 'Resumen TIC');
+        $ticketIntermedio->update(['titulo' => 'Título actualizado del ticket']);
+        $contextoDespuesCambio = $servicio->construirPrompt($profesor, 'Resumen TIC');
+        $this->assertNotSame($contextoAntesCambio, $contextoDespuesCambio);
+        $this->assertStringContainsString('Título actualizado del ticket', $contextoDespuesCambio);
+    }
+
     public function test_incidence_search_filters_by_student_name(): void
     {
         $curso = Curso::create(['nombre' => 'Comunicación']);
@@ -2545,5 +2702,23 @@ class TeacherAssignmentTest extends TestCase
                 $response->getContent()
             );
         }
+    }
+
+    private function crearTicketTic(
+        User $reportante,
+        int $ambienteId,
+        int $tipoId,
+        array $atributos = []
+    ): TicIncidencia {
+        return TicIncidencia::create(array_merge([
+            'reportado_por' => $reportante->id,
+            'ambiente_id' => $ambienteId,
+            'tipo_id' => $tipoId,
+            'gravedad' => 'Leve',
+            'estado' => 'Pendiente',
+            'canal' => 'Formulario web',
+            'titulo' => 'Ticket TIC de prueba',
+            'descripcion' => 'Descripción de prueba.',
+        ], $atributos));
     }
 }

@@ -6,6 +6,7 @@ use App\Http\Controllers\EstudianteController;
 use App\Http\Controllers\IncidenciaController;
 use App\Http\Controllers\IncidenciaFotografiaController;
 use App\Http\Controllers\SeccionController;
+use App\Http\Controllers\TicIncidenciaController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\ReporteProfesionalController;
 use Illuminate\Support\Facades\Route;
@@ -114,6 +115,28 @@ Route::middleware(['auth.custom'])->group(function () {
     Route::get('incidencias/{incidencia}', [IncidenciaController::class, 'show'])
         ->middleware('role:Administrador,Profesor,Directora,Subdirector')
         ->name('incidencias.show');
+});
+
+Route::prefix('tic')->name('tic.')->middleware(['auth.custom'])->group(function () {
+    Route::get('/', [TicIncidenciaController::class, 'index'])
+        ->middleware('role:Administrador,Profesor,Directora,Subdirector')
+        ->name('index');
+    Route::get('/create', [TicIncidenciaController::class, 'create'])
+        ->middleware('role:Administrador,Profesor')
+        ->name('create');
+    Route::post('/', [TicIncidenciaController::class, 'store'])
+        ->middleware('role:Administrador,Profesor')
+        ->name('store');
+    Route::patch('/{ticket}/estado', [TicIncidenciaController::class, 'updateEstado'])
+        ->middleware('role:Administrador')
+        ->name('estado');
+    Route::get('/{ticket}/fotografias/{fotografia}', [TicIncidenciaController::class, 'showPhotograph'])
+        ->middleware('role:Administrador,Profesor,Directora,Subdirector')
+        ->whereNumber('fotografia')
+        ->name('fotografias.show');
+    Route::get('/{ticket}', [TicIncidenciaController::class, 'show'])
+        ->middleware('role:Administrador,Profesor,Directora,Subdirector')
+        ->name('show');
 });
 
 Route::middleware(['auth.custom', 'role:Administrador'])->group(function () {

@@ -66,6 +66,10 @@
                         $rol = session('usuario_rol');
                     @endphp
 
+                    @if (in_array($rol, ['Administrador', 'Profesor', 'Directora', 'Subdirector'], true))
+                        <a class="nav-link {{ request()->routeIs('tic.*') ? 'active' : 'text-dark' }}" href="{{ route('tic.index') }}">Incidencias TIC</a>
+                    @endif
+
                     @if ($rol === 'Administrador')
                         <a class="nav-link {{ request()->routeIs('usuarios.*') ? 'active' : 'text-dark' }}" href="{{ route('usuarios.index') }}">Usuarios</a>
                         <a class="nav-link {{ request()->routeIs('incidencias.*') ? 'active' : 'text-dark' }}" href="{{ route('incidencias.index') }}">Incidencias</a>
