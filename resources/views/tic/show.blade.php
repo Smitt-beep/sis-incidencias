@@ -8,7 +8,10 @@
         <h1 class="h2 mb-1">Incidencia TIC {{ $ticket->codigo }}</h1>
         <p class="text-secondary mb-0">{{ $ticket->titulo }}</p>
     </div>
-    <a href="{{ route('tic.index') }}" class="btn btn-outline-secondary">Volver</a>
+    <div class="d-flex gap-2">
+        <a href="{{ route('tic.pdf', $ticket) }}" class="btn btn-outline-primary">Descargar reporte PDF</a>
+        <a href="{{ route('tic.index') }}" class="btn btn-outline-secondary">Volver</a>
+    </div>
 </div>
 
 <div class="row g-4">

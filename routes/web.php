@@ -134,6 +134,9 @@ Route::prefix('tic')->name('tic.')->middleware(['auth.custom'])->group(function 
         ->middleware('role:Administrador,Profesor,Directora,Subdirector')
         ->whereNumber('fotografia')
         ->name('fotografias.show');
+    Route::get('/{ticket}/pdf', [TicIncidenciaController::class, 'pdf'])
+        ->middleware('role:Administrador,Profesor,Directora,Subdirector')
+        ->name('pdf');
     Route::get('/{ticket}', [TicIncidenciaController::class, 'show'])
         ->middleware('role:Administrador,Profesor,Directora,Subdirector')
         ->name('show');

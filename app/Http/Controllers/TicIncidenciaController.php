@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\TicAmbiente;
 use App\Models\TicIncidencia;
 use App\Models\TicTipo;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -238,6 +239,41 @@ class TicIncidenciaController extends Controller
         ]);
 
         return view('tic.show', compact('ticket'));
+    }
+
+    public function pdf(Request $request, TicIncidencia $ticket)
+    {
+        if (
+            $request->session()->get('usuario_rol') === 'Profesor'
+            && (int) $ticket->reportado_por !== (int) $request->session()->get('usuario_id')
+        ) {
+            abort(403, 'Solo puedes descargar el reporte de las incidencias TIC que registraste.');
+        }
+
+        $ticket->load([
+            'ambiente',
+            'tipo',
+            'reportante.rol',
+            'atendidoPor.rol',
+            'fotografias',
+            'historial.usuario',
+        ]);
+
+        $finAtencion = $ticket->cerrada_at ?? now();
+        $duracionAtencion = $ticket->created_at
+            ? $ticket->created_at->diff($finAtencion)->format('%a días %h h %i min')
+            : '—';
+        if (! $ticket->cerrada_at && ($ticket->atendido_por || $ticket->solucion)) {
+            $duracionAtencion .= ' (en curso)';
+        }
+
+        return Pdf::loadView('tic.pdf', [
+            'ticket' => $ticket,
+            'duracionAtencion' => $duracionAtencion,
+            'fechaGeneracion' => now(),
+        ])
+            ->setPaper('a4', 'portrait')
+            ->download('ticket-'.$ticket->codigo.'.pdf');
     }
 
     public function showPhotograph(

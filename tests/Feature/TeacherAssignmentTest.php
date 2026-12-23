@@ -132,6 +132,16 @@ class TeacherAssignmentTest extends TestCase
             $table->timestamp('created_at')->useCurrent();
         });
 
+        Schema::create('tic_fotografias', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('tic_incidencia_id');
+            $table->string('ruta_archivo');
+            $table->string('nombre_original');
+            $table->string('tipo_mime');
+            $table->unsignedBigInteger('tamano');
+            $table->timestamps();
+        });
+
         Schema::create('tipos_incidencia', function (Blueprint $table): void {
             $table->id();
             $table->string('nombre');
@@ -1857,6 +1867,63 @@ class TeacherAssignmentTest extends TestCase
         $contextoDespuesCambio = $servicio->construirPrompt($profesor, 'Resumen TIC');
         $this->assertNotSame($contextoAntesCambio, $contextoDespuesCambio);
         $this->assertStringContainsString('Título actualizado del ticket', $contextoDespuesCambio);
+    }
+
+    public function test_tic_pdf_download_is_limited_to_reporter_for_professors(): void
+    {
+        $ambienteId = \DB::table('tic_ambientes')->insertGetId([
+            'nombre' => 'Aula TIC PDF',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $tipoId = \DB::table('tic_tipos')->insertGetId([
+            'nombre' => 'Equipo',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $profesor = User::create([
+            'name' => 'Profesor PDF TIC',
+            'email' => 'profesor.pdf.tic@example.test',
+            'dni' => '88776658',
+            'password' => 'password-seguro',
+            'rol_id' => Rol::where('nombre_rol', 'Profesor')->value('id'),
+            'estado_aprobacion' => 'Aprobado',
+            'activo' => true,
+        ]);
+        $otroProfesor = User::create([
+            'name' => 'Otro Profesor PDF TIC',
+            'email' => 'otro.profesor.pdf.tic@example.test',
+            'dni' => '88776659',
+            'password' => 'password-seguro',
+            'rol_id' => Rol::where('nombre_rol', 'Profesor')->value('id'),
+            'estado_aprobacion' => 'Aprobado',
+            'activo' => true,
+        ]);
+        $ticketPropio = $this->crearTicketTic($profesor, $ambienteId, $tipoId, [
+            'titulo' => 'Reporte PDF propio',
+        ]);
+        $ticketAjeno = $this->crearTicketTic($otroProfesor, $ambienteId, $tipoId, [
+            'titulo' => 'Reporte PDF ajeno',
+        ]);
+
+        $this->withSession([
+            'usuario_id' => $profesor->id,
+            'usuario_rol' => 'Profesor',
+        ])->get(route('tic.pdf', $ticketPropio))
+            ->assertDownload('ticket-'.$ticketPropio->codigo.'.pdf');
+
+        $this->withSession([
+            'usuario_id' => $profesor->id,
+            'usuario_rol' => 'Profesor',
+        ])->get(route('tic.pdf', $ticketAjeno))
+            ->assertForbidden();
+
+        $administrador = User::where('email', 'admin@example.test')->firstOrFail();
+        $this->withSession([
+            'usuario_id' => $administrador->id,
+            'usuario_rol' => 'Administrador',
+        ])->get(route('tic.pdf', $ticketAjeno))
+            ->assertDownload('ticket-'.$ticketAjeno->codigo.'.pdf');
     }
 
     public function test_incidence_search_filters_by_student_name(): void
