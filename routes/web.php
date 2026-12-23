@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ChatbotMensajeController;
 use App\Http\Controllers\EstudianteController;
+use App\Http\Controllers\FirmaController;
 use App\Http\Controllers\IncidenciaController;
 use App\Http\Controllers\IncidenciaFotografiaController;
 use App\Http\Controllers\SeccionController;
@@ -28,6 +29,9 @@ Route::post('/register', [UserController::class, 'register'])->name('register.st
 Route::middleware(['auth.custom'])->group(function () {
     Route::get('/dashboard', [AuthController::class, 'dashboard'])->name('dashboard');
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+    Route::get('/mi-firma', [FirmaController::class, 'edit'])->name('firma.edit');
+    Route::post('/mi-firma', [FirmaController::class, 'store'])->name('firma.store');
+    Route::delete('/mi-firma', [FirmaController::class, 'destroy'])->name('firma.destroy');
     
     // Ruta POST original para procesar los mensajes del chatbot
     Route::post('/chatbot/mensajes', [ChatbotMensajeController::class, 'store'])->name('chatbot.mensajes.store');

@@ -253,12 +253,16 @@
         }
 
         .signature-space {
-            height: 55px;
+            height: 60px;
+            text-align: center;
         }
 
         .signature-image {
-            height: 55px;
+            display: block;
+            height: 60px;
+            margin: 0 auto;
             max-width: 100%;
+            width: auto;
         }
 
         .signature-line {
@@ -292,8 +296,6 @@
     @php
         $crestPath = public_path('images/escudo-ie-tungasuca.jpg');
         $crestData = is_file($crestPath) ? base64_encode(file_get_contents($crestPath)) : null;
-        $firmaReportante = null;
-        $firmaAdministrador = null;
         $estadoClass = match ($ticket->estado) {
             'Pendiente' => 'state-pendiente',
             'En proceso' => 'state-proceso',
@@ -505,21 +507,21 @@
     <table class="signatures">
         <tr>
             <td class="signature">
-                @if ($firmaReportante)
-                    <img class="signature-image" src="{{ $firmaReportante }}" alt="Firma del reportante">
-                @else
-                    <div class="signature-space"></div>
-                @endif
+                <div class="signature-space">
+                    @if ($firmaReportante)
+                        <img class="signature-image" src="{{ $firmaReportante }}" alt="Firma del reportante">
+                    @endif
+                </div>
                 <div class="signature-line"></div>
                 <p class="signature-name">{{ $ticket->reportante?->name ?? '—' }}</p>
                 <p class="signature-role">{{ $ticket->reportante?->rol?->nombre_rol ?? '—' }}</p>
             </td>
             <td class="signature">
-                @if ($firmaAdministrador)
-                    <img class="signature-image" src="{{ $firmaAdministrador }}" alt="Firma del responsable de Soporte TIC">
-                @else
-                    <div class="signature-space"></div>
-                @endif
+                <div class="signature-space">
+                    @if ($firmaAdministrador)
+                        <img class="signature-image" src="{{ $firmaAdministrador }}" alt="Firma del responsable de Soporte TIC">
+                    @endif
+                </div>
                 <div class="signature-line"></div>
                 <p class="signature-name">{{ $ticket->atendidoPor?->name ?? 'Responsable de Soporte TIC' }}</p>
                 <p class="signature-role">{{ $ticket->atendidoPor?->rol?->nombre_rol ?? 'Área de Soporte TIC' }}</p>

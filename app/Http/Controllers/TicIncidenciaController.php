@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\TicAmbiente;
 use App\Models\TicIncidencia;
 use App\Models\TicTipo;
+use App\Services\UsuarioFirmaService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -254,7 +255,9 @@ class TicIncidenciaController extends Controller
             'ambiente',
             'tipo',
             'reportante.rol',
+            'reportante.firma',
             'atendidoPor.rol',
+            'atendidoPor.firma',
             'fotografias',
             'historial.usuario',
         ]);
@@ -271,6 +274,8 @@ class TicIncidenciaController extends Controller
             'ticket' => $ticket,
             'duracionAtencion' => $duracionAtencion,
             'fechaGeneracion' => now(),
+            'firmaReportante' => app(UsuarioFirmaService::class)->dataUri($ticket->reportante?->firma),
+            'firmaAdministrador' => app(UsuarioFirmaService::class)->dataUri($ticket->atendidoPor?->firma),
         ])
             ->setPaper('a4', 'portrait')
             ->download('ticket-'.$ticket->codigo.'.pdf');

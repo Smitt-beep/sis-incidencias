@@ -68,6 +68,7 @@
 
                     @if (in_array($rol, ['Administrador', 'Profesor', 'Directora', 'Subdirector'], true))
                         <a class="nav-link {{ request()->routeIs('tic.*') ? 'active' : 'text-dark' }}" href="{{ route('tic.index') }}">Incidencias TIC</a>
+                        <a class="nav-link {{ request()->routeIs('firma.*') ? 'active' : 'text-dark' }}" href="{{ route('firma.edit') }}">Mi firma</a>
                     @endif
 
                     @if ($rol === 'Administrador')

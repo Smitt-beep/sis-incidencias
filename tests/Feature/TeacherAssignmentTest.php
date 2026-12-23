@@ -10,8 +10,11 @@ use App\Models\Seccion;
 use App\Models\TicIncidencia;
 use App\Models\User;
 use App\Services\ChatbotContextoService;
+use App\Services\UsuarioFirmaService;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class TeacherAssignmentTest extends TestCase
@@ -36,6 +39,14 @@ class TeacherAssignmentTest extends TestCase
             $table->unsignedBigInteger('curso_registro_id')->nullable();
             $table->string('estado_aprobacion')->default('Pendiente');
             $table->boolean('activo')->default(true);
+            $table->timestamps();
+        });
+
+        Schema::create('usuario_firmas', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('usuario_id')->unique();
+            $table->string('ruta_archivo');
+            $table->string('tipo_mime', 20);
             $table->timestamps();
         });
 
@@ -1924,6 +1935,180 @@ class TeacherAssignmentTest extends TestCase
             'usuario_rol' => 'Administrador',
         ])->get(route('tic.pdf', $ticketAjeno))
             ->assertDownload('ticket-'.$ticketAjeno->codigo.'.pdf');
+    }
+
+    public function test_user_cannot_view_or_delete_another_users_signature(): void
+    {
+        Storage::fake('evidencias');
+        $usuario = User::create([
+            'name' => 'Usuario con firma propia',
+            'email' => 'usuario.firma.propio@example.test',
+            'dni' => '88776660',
+            'password' => 'password-seguro',
+            'rol_id' => Rol::where('nombre_rol', 'Profesor')->value('id'),
+            'estado_aprobacion' => 'Aprobado',
+            'activo' => true,
+        ]);
+        $otroUsuario = User::create([
+            'name' => 'Otro usuario con firma',
+            'email' => 'usuario.firma.ajeno@example.test',
+            'dni' => '88776661',
+            'password' => 'password-seguro',
+            'rol_id' => Rol::where('nombre_rol', 'Directora')->value('id'),
+            'estado_aprobacion' => 'Aprobado',
+            'activo' => true,
+        ]);
+        $rutaPropia = 'firmas/firma-propia.jpg';
+        $rutaAjena = 'firmas/firma-ajena.png';
+        $bytesJpg = file_get_contents(public_path('images/escudo-ie-tungasuca.jpg'));
+        $bytesPng = file_get_contents(public_path('images/escudo-ie-tungasuca.png'));
+        Storage::disk('evidencias')->put($rutaPropia, $bytesJpg);
+        Storage::disk('evidencias')->put($rutaAjena, $bytesPng);
+        \DB::table('usuario_firmas')->insert([
+            [
+                'usuario_id' => $usuario->id,
+                'ruta_archivo' => $rutaPropia,
+                'tipo_mime' => 'image/jpeg',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'usuario_id' => $otroUsuario->id,
+                'ruta_archivo' => $rutaAjena,
+                'tipo_mime' => 'image/png',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+
+        $this->withSession([
+            'usuario_id' => $usuario->id,
+            'usuario_rol' => 'Profesor',
+        ])->get(route('firma.edit'))
+            ->assertOk()
+            ->assertSee(
+                app(UsuarioFirmaService::class)->dataUri($usuario->firma()->first()),
+                false
+            )
+            ->assertDontSee(
+                app(UsuarioFirmaService::class)->dataUri($otroUsuario->firma()->first()),
+                false
+            );
+
+        $this->withSession([
+            'usuario_id' => $usuario->id,
+            'usuario_rol' => 'Profesor',
+        ])->delete(route('firma.destroy'), [
+            'usuario_id' => $otroUsuario->id,
+        ])->assertRedirect(route('firma.edit'));
+
+        $this->assertDatabaseMissing('usuario_firmas', ['usuario_id' => $usuario->id]);
+        $this->assertDatabaseHas('usuario_firmas', ['usuario_id' => $otroUsuario->id]);
+        Storage::disk('evidencias')->assertMissing($rutaPropia);
+        Storage::disk('evidencias')->assertExists($rutaAjena);
+    }
+
+    public function test_user_can_upload_and_replace_own_signature_with_validated_canvas_png(): void
+    {
+        Storage::fake('evidencias');
+        $usuario = User::create([
+            'name' => 'Usuario que guarda firma',
+            'email' => 'usuario.guarda.firma@example.test',
+            'dni' => '88776662',
+            'password' => 'password-seguro',
+            'rol_id' => Rol::where('nombre_rol', 'Profesor')->value('id'),
+            'estado_aprobacion' => 'Aprobado',
+            'activo' => true,
+        ]);
+        $otroUsuario = User::where('email', 'admin@example.test')->firstOrFail();
+        $archivoJpg = new UploadedFile(
+            public_path('images/escudo-ie-tungasuca.jpg'),
+            'firma.jpg',
+            'image/jpeg',
+            null,
+            true
+        );
+
+        $this->withSession([
+            'usuario_id' => $usuario->id,
+            'usuario_rol' => 'Profesor',
+        ])->post(route('firma.store'), [
+            'imagen' => $archivoJpg,
+            'usuario_id' => $otroUsuario->id,
+        ])->assertRedirect(route('firma.edit'));
+
+        $firma = $usuario->firma()->firstOrFail();
+        $rutaOriginal = $firma->ruta_archivo;
+        $this->assertSame('image/png', $firma->tipo_mime);
+        $this->assertStringStartsWith('firmas/', $rutaOriginal);
+        $this->assertStringEndsWith('.png', $rutaOriginal);
+        Storage::disk('evidencias')->assertExists($rutaOriginal);
+        $this->assertDatabaseMissing('usuario_firmas', ['usuario_id' => $otroUsuario->id]);
+
+        $png = file_get_contents(public_path('images/escudo-ie-tungasuca.png'));
+        $this->withSession([
+            'usuario_id' => $usuario->id,
+            'usuario_rol' => 'Profesor',
+        ])->post(route('firma.store'), [
+            'firma_canvas' => 'data:image/png;base64,'.base64_encode($png),
+            'usuario_id' => $otroUsuario->id,
+        ])->assertRedirect(route('firma.edit'));
+
+        $firma->refresh();
+        $this->assertSame('image/png', $firma->tipo_mime);
+        $this->assertNotSame($rutaOriginal, $firma->ruta_archivo);
+        Storage::disk('evidencias')->assertMissing($rutaOriginal);
+        Storage::disk('evidencias')->assertExists($firma->ruta_archivo);
+
+        $this->withSession([
+            'usuario_id' => $usuario->id,
+            'usuario_rol' => 'Profesor',
+        ])->post(route('firma.store'), [
+            'firma_canvas' => 'data:image/png;base64,'.base64_encode('not an image'),
+        ])->assertSessionHasErrors('firma_canvas');
+        $this->assertDatabaseHas('usuario_firmas', [
+            'usuario_id' => $usuario->id,
+            'ruta_archivo' => $firma->ruta_archivo,
+        ]);
+    }
+
+    public function test_signature_is_cropped_to_strokes_with_ten_pixel_margin_when_saved_and_read(): void
+    {
+        Storage::fake('evidencias');
+        $usuario = User::create([
+            'name' => 'Usuario con trazo desplazado',
+            'email' => 'usuario.trazo.firma@example.test',
+            'dni' => '88776663',
+            'password' => 'password-seguro',
+            'rol_id' => Rol::where('nombre_rol', 'Profesor')->value('id'),
+            'estado_aprobacion' => 'Aprobado',
+            'activo' => true,
+        ]);
+        $lienzo = imagecreatetruecolor(300, 100);
+        imagealphablending($lienzo, false);
+        imagesavealpha($lienzo, true);
+        $transparente = imagecolorallocatealpha($lienzo, 255, 255, 255, 127);
+        imagefill($lienzo, 0, 0, $transparente);
+        $trazo = imagecolorallocatealpha($lienzo, 20, 30, 45, 0);
+        imageline($lienzo, 180, 40, 220, 40, $trazo);
+        ob_start();
+        imagepng($lienzo);
+        $pngOriginal = ob_get_clean();
+        imagedestroy($lienzo);
+
+        $servicio = app(UsuarioFirmaService::class);
+        $firma = $servicio->guardar($usuario, $pngOriginal, 'image/png', 'firma_canvas');
+        $pngGuardado = Storage::disk('evidencias')->get($firma->ruta_archivo);
+        $dimensionesGuardadas = getimagesizefromstring($pngGuardado);
+        $this->assertSame(61, $dimensionesGuardadas[0]);
+        $this->assertSame(21, $dimensionesGuardadas[1]);
+
+        Storage::disk('evidencias')->put($firma->ruta_archivo, $pngOriginal);
+        $firmaDataUri = $servicio->dataUri($firma->fresh());
+        $contenidoPdf = base64_decode(substr($firmaDataUri, strlen('data:image/png;base64,')), true);
+        $dimensionesPdf = getimagesizefromstring($contenidoPdf);
+        $this->assertSame(61, $dimensionesPdf[0]);
+        $this->assertSame(21, $dimensionesPdf[1]);
     }
 
     public function test_incidence_search_filters_by_student_name(): void
